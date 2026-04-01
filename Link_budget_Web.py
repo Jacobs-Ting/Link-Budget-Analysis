@@ -8,9 +8,39 @@ import pandas as pd
 import math
 
 # ==========================================
-# [1] Page Configuration & Session State Init
+# [1] Page Configuration & CSS Injection
 # ==========================================
 st.set_page_config(page_title="RF End-to-End Link Budget Agent", layout="wide", page_icon="📡")
+
+# 🌟 [V45.1 修復] UI/UX 終極視覺優化 CSS - 鎖死外框與完美卷軸
+st.markdown("""
+<style>
+/* 1. 懸停自動放大魔法 (Hover-Zoom) */
+g.node {
+    transition: transform 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    transform-box: fill-box;
+    transform-origin: center;
+}
+g.node:hover {
+    transform: scale(1.15);
+    cursor: pointer;
+}
+
+/* 2. 完美的橫向卷軸：鎖死外框，讓 SVG 在裡面自由滑動 */
+div[data-testid="stGraphVizChart"] {
+    width: 100% !important;
+    max-width: 100% !important; /* 絕對鎖死外框寬度，不准跑出右側邊界 */
+    overflow-x: auto !important; /* 內容超過邊界時自動產生底部卷軸 */
+    overflow-y: visible !important; /* 允許 hover 放大時方塊稍微凸出上下邊界 */
+    padding-bottom: 25px; /* 預留底部卷軸與放大的空間 */
+}
+div[data-testid="stGraphVizChart"] svg {
+    max-width: none !important; /* 解除內部 SVG 圖表的寬度封印，讓它保持原比例 */
+    width: auto !important;
+    height: auto !important;
+}
+</style>
+""", unsafe_allow_html=True)
 
 # 1. Init Tx Nodes & Parameters
 if "tx_nodes" not in st.session_state:
@@ -108,7 +138,7 @@ def calculate_rx_chain():
 def render_tx_topology():
     calculate_tx_chain() 
     graph = graphviz.Digraph(engine="dot")
-    graph.attr(rankdir="LR", size="12,4", bgcolor="#0f172a", fontcolor="white", nodesep="0.5")
+    graph.attr(rankdir="LR", bgcolor="#0f172a", fontcolor="white", nodesep="0.5")
     
     nodes = st.session_state.tx_nodes
     for i, node in enumerate(nodes):
@@ -129,14 +159,14 @@ def render_tx_topology():
         graph.node("tx_"+str(node["id"]), label=label)
         if i > 0: graph.edge("tx_"+str(nodes[i-1]["id"]), "tx_"+str(node["id"]), color="#94a3b8", penwidth="2")
 
-    st.graphviz_chart(graph, use_container_width=True)
+    st.graphviz_chart(graph, use_container_width=False)
     if nodes:
         st.info(f"**Antenna Port Final Output** ➔ Avg Power: **{nodes[-1].get('p_avg_out', 0):.2f} dBm** | Peak Power: **{nodes[-1].get('p_peak_out', 0):.2f} dBm**")
 
 def render_rx_topology():
     psd, thermal, final_nf, sens = calculate_rx_chain() 
     graph = graphviz.Digraph(engine="dot")
-    graph.attr(rankdir="LR", size="12,4", bgcolor="#0f172a", fontcolor="white", nodesep="0.5")
+    graph.attr(rankdir="LR", bgcolor="#0f172a", fontcolor="white", nodesep="0.5")
     
     nodes = st.session_state.rx_nodes
     for i, node in enumerate(nodes):
@@ -158,7 +188,7 @@ def render_rx_topology():
         graph.node("rx_"+str(node["id"]), label=label)
         if i > 0: graph.edge("rx_"+str(nodes[i-1]["id"]), "rx_"+str(node["id"]), color="#94a3b8", penwidth="2")
 
-    st.graphviz_chart(graph, use_container_width=True)
+    st.graphviz_chart(graph, use_container_width=False)
     
     if nodes:
         if st.session_state.rx_gps_mode:
