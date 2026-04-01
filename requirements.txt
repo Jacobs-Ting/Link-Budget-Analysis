@@ -1,4 +1,4 @@
 streamlit
-numpy
-matplotlib
-scipy
+graphviz
+pdfplumber
+pandas
