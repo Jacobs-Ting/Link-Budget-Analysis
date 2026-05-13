@@ -378,7 +378,7 @@ mode = st.radio("🔄 Operation Mode Switch", ["📡 Tx Chain", "🛰️ Rx Chai
 if "Tx" in mode:
     col_band, col_papr = st.columns(2)
     st.session_state.tx_band = col_band.text_input("📡 Tx Band / System Name:", value=st.session_state.tx_band)
-    papr_options = {"CW (0 dB)": 0.0, "LTE QPSK (5.5 dB)": 5.5, "CP-OFDM (8.5 dB)": 8.5, "WiFi 7 MCS13 (9.0 dB)": 9.0}
+    papr_options = {"CW (0 dB)": 0.0, "DFT-S-OFDM (5.5 dB)": 5.5, "CP-OFDM (8.5 dB)": 8.5, "WiFi 7 MCS13 (9.0 dB)": 9.0}
     st.session_state.tx_papr = papr_options[col_papr.selectbox("🌊 Waveform (PAPR):", list(papr_options.keys()), index=2)]
     
     render_tx_topology()
