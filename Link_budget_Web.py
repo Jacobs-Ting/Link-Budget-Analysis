@@ -12,10 +12,10 @@ import math
 # ==========================================
 st.set_page_config(page_title="RF End-to-End Link Budget Agent", layout="wide", page_icon="📡")
 
-# 🌟 [V45.1 修復] UI/UX 終極視覺優化 CSS - 鎖死外框與完美卷軸
+# 🌟 UI/UX 視覺優化 CSS
 st.markdown("""
 <style>
-/* 1. 懸停自動放大魔法 (Hover-Zoom) */
+/* 懸停自動放大特效 */
 g.node {
     transition: transform 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
     transform-box: fill-box;
@@ -25,24 +25,27 @@ g.node:hover {
     transform: scale(1.15);
     cursor: pointer;
 }
-
-/* 2. 完美的橫向卷軸：鎖死外框，讓 SVG 在裡面自由滑動 */
+/* 修復版面溢出與捲軸問題 */
 div[data-testid="stGraphVizChart"] {
     width: 100% !important;
-    max-width: 100% !important; /* 絕對鎖死外框寬度，不准跑出右側邊界 */
-    overflow-x: auto !important; /* 內容超過邊界時自動產生底部卷軸 */
-    overflow-y: visible !important; /* 允許 hover 放大時方塊稍微凸出上下邊界 */
-    padding-bottom: 25px; /* 預留底部卷軸與放大的空間 */
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    overflow-y: visible !important;
+    padding-bottom: 25px;
+    background: #0f172a;
+    border-radius: 10px;
 }
 div[data-testid="stGraphVizChart"] svg {
-    max-width: none !important; /* 解除內部 SVG 圖表的寬度封印，讓它保持原比例 */
+    max-width: none !important;
     width: auto !important;
     height: auto !important;
 }
 </style>
 """, unsafe_allow_html=True)
 
-# 1. Init Tx Nodes & Parameters
+# ==========================================
+# [2] State Initialization
+# ==========================================
 if "tx_nodes" not in st.session_state:
     st.session_state.tx_nodes = [
         {"id": 0, "name": "Tx Transceiver", "gain": -5.0, "limit": 10.0, "type": "source", "limit_mode": "output"},
@@ -53,7 +56,6 @@ if "tx_nodes" not in st.session_state:
 if "tx_papr" not in st.session_state: st.session_state.tx_papr = 8.5
 if "tx_band" not in st.session_state: st.session_state.tx_band = "n78 (3.5 GHz)"
 
-# 2. Init Rx Nodes & Parameters
 if "rx_nodes" not in st.session_state:
     st.session_state.rx_nodes = [
         {"id": 0, "name": "Antenna Port / Trace", "gain": -0.5, "nf": 0.5, "limit": 50.0, "type": "trace"},
@@ -68,12 +70,11 @@ if "rx_temp" not in st.session_state: st.session_state.rx_temp = 25.0
 if "rx_blocker_pin" not in st.session_state: st.session_state.rx_blocker_pin = -20.0 
 if "rx_gps_mode" not in st.session_state: st.session_state.rx_gps_mode = False 
 
-# 3. Common Parameters
 if "ai_results" not in st.session_state: st.session_state.ai_results = {}
 if "plm_db" not in st.session_state: st.session_state.plm_db = pd.DataFrame()
 
 # ==========================================
-# [2] Core Engine: Tx Cascaded Calculation
+# [3] Calculation Engines
 # ==========================================
 def calculate_tx_chain():
     papr = st.session_state.tx_papr
@@ -96,34 +97,24 @@ def calculate_tx_chain():
                 if node['p_peak_out'] > node['limit']: node['is_fail'] = True
             p_avg_in = node['p_avg_out']
 
-# ==========================================
-# [3] Core Engine: Rx Cascaded Calculation
-# ==========================================
 def calculate_rx_chain():
     cum_gain_lin = 1.0
     sys_f_lin = 0.0
     cum_gain_db = 0.0
     current_blocker_pwr = st.session_state.rx_blocker_pin
-    
     for i, node in enumerate(st.session_state.rx_nodes):
         g_lin = 10 ** (node['gain'] / 10.0)
         f_lin = 10 ** (node['nf'] / 10.0)
-        
         sys_f_lin += (f_lin - 1.0) / cum_gain_lin
         cum_gain_lin *= g_lin
         cum_gain_db += node['gain']
-        
         node['cum_gain'] = cum_gain_db
         node['sys_nf'] = 10 * math.log10(sys_f_lin + 1.0) if (sys_f_lin + 1.0) > 0 else 0.0
-        
         node['blocker_in'] = current_blocker_pwr
         node['is_fail'] = current_blocker_pwr > node.get('limit', 0.0) 
         current_blocker_pwr += node['gain'] 
-        
-    k = 1.380649e-23
-    t_kelvin = st.session_state.rx_temp + 273.15
-    bw_hz = st.session_state.rx_bw * 1e6
     
+    k, t_kelvin, bw_hz = 1.380649e-23, st.session_state.rx_temp + 273.15, st.session_state.rx_bw * 1e6
     if bw_hz > 0:
         psd_dbm_hz = 10 * math.log10(k * t_kelvin * 1000)
         thermal_noise = psd_dbm_hz + 10 * math.log10(bw_hz)
@@ -133,73 +124,60 @@ def calculate_rx_chain():
     return 0, 0, 0, 0
 
 # ==========================================
-# [4] Visualization: Dynamic Graphviz Topology
+# [4] Visualizers
 # ==========================================
 def render_tx_topology():
     calculate_tx_chain() 
     graph = graphviz.Digraph(engine="dot")
     graph.attr(rankdir="LR", bgcolor="#0f172a", fontcolor="white", nodesep="0.5")
-    
     nodes = st.session_state.tx_nodes
     for i, node in enumerate(nodes):
         bg_color = "#ef4444" if node.get('is_fail', False) else "#1e293b"
         border_color = "#fca5a5" if node.get('is_fail', False) else "#f59e0b"
         graph.attr("node", shape="box", style="filled,rounded", color=border_color, fillcolor=bg_color, fontcolor="white", fontname="Arial")
-        
         label = f"<<B>{node['name']}</B><BR/>"
         if node["type"] == "source": label += f"<FONT POINT-SIZE='10'>Set Pout: {node['gain']} dBm</FONT><BR/>"
         else: label += f"<FONT POINT-SIZE='10'>Gain/Loss: {node['gain']} dB</FONT><BR/>"
-            
         lim_lbl = "MaxPin" if node.get('limit_mode') == 'input' else "P1dB"
         label += f"<FONT POINT-SIZE='10' COLOR='#cbd5e1'>{lim_lbl}: {node['limit']} dBm</FONT><BR/>"
-        
         fail_str = "<B COLOR='#fef08a'> (OVERLOAD!)</B>" if node.get('is_fail') else ""
         label += f"<FONT POINT-SIZE='11' COLOR='#38bdf8'>Peak Pout: {node.get('p_peak_out', 0):.1f} dBm</FONT>{fail_str}>"
-        
         graph.node("tx_"+str(node["id"]), label=label)
         if i > 0: graph.edge("tx_"+str(nodes[i-1]["id"]), "tx_"+str(node["id"]), color="#94a3b8", penwidth="2")
-
     st.graphviz_chart(graph, use_container_width=False)
-    if nodes:
-        st.info(f"**Antenna Port Final Output** ➔ Avg Power: **{nodes[-1].get('p_avg_out', 0):.2f} dBm** | Peak Power: **{nodes[-1].get('p_peak_out', 0):.2f} dBm**")
+    if nodes: st.info(f"**Antenna Port Final Output** ➔ Avg Power: **{nodes[-1].get('p_avg_out', 0):.2f} dBm** | Peak Power: **{nodes[-1].get('p_peak_out', 0):.2f} dBm**")
 
 def render_rx_topology():
     psd, thermal, final_nf, sens = calculate_rx_chain() 
     graph = graphviz.Digraph(engine="dot")
     graph.attr(rankdir="LR", bgcolor="#0f172a", fontcolor="white", nodesep="0.5")
-    
     nodes = st.session_state.rx_nodes
     for i, node in enumerate(nodes):
         bg_color = "#ef4444" if node.get('is_fail', False) else "#1e293b"
         border_color = "#fca5a5" if node.get('is_fail', False) else "#38bdf8"
         graph.attr("node", shape="box", style="filled,rounded", color=border_color, fillcolor=bg_color, fontcolor="white", fontname="Arial")
-        
         label = f"<<B>{node['name']}</B><BR/>"
         label += f"<FONT POINT-SIZE='10'>Gain/Loss: {node['gain']} dB</FONT><BR/>"
         label += f"<FONT POINT-SIZE='10'>Local NF: {node['nf']} dB</FONT><BR/>"
         label += f"<FONT POINT-SIZE='10' COLOR='#cbd5e1'>Max Input: {node.get('limit', 0)} dBm</FONT><BR/>"
-        
         label += f"<FONT POINT-SIZE='11' COLOR='#a855f7'>Cum. Gain: {node.get('cum_gain', 0):.2f} dB</FONT><BR/>"
         label += f"<FONT POINT-SIZE='11' COLOR='#f472b6'>Sys NF: {node.get('sys_nf', 0):.2f} dB</FONT><BR/>"
-        
         fail_str = "<B COLOR='#fef08a'> (BLOCKING!)</B>" if node.get('is_fail') else ""
         label += f"<FONT POINT-SIZE='11' COLOR='#ff8a65'>Blocker In: {node.get('blocker_in', 0):.2f} dBm</FONT>{fail_str}>"
-        
         graph.node("rx_"+str(node["id"]), label=label)
         if i > 0: graph.edge("rx_"+str(nodes[i-1]["id"]), "rx_"+str(node["id"]), color="#94a3b8", penwidth="2")
-
     st.graphviz_chart(graph, use_container_width=False)
     
     if nodes:
         if st.session_state.rx_gps_mode:
             cn0_130 = -130.0 - psd - final_nf
             cn0_160 = -160.0 - psd - final_nf
-            st.info(f"**🌍 GPS/GNSS C/N0 Evaluation** ➔ @-130dBm (Strong): **{cn0_130:.2f} dB-Hz** | @-160dBm (Weak): **{cn0_160:.2f} dB-Hz** *(Sys NF: {final_nf:.2f} dB | PSD: {psd:.2f} dBm/Hz)*")
-        else:
+            st.info(f"**🌍 GPS/GNSS C/N0 Evaluation** ➔ @-130dBm (Strong): **{cn0_130:.2f} dB-Hz** | @-160dBm (Weak): **{cn0_160:.2f} dB-Hz**")
+        else: 
             st.success(f"**🎯 Receiver Final Sensitivity** ➔ **{sens:.2f} dBm** *(Sys NF: {final_nf:.2f} dB | Thermal Floor: {thermal:.2f} dBm)*")
 
 # ==========================================
-# [5] AI Parser & CSV Export/Import Modules
+# [5] AI & IO Modules
 # ==========================================
 def parse_datasheet_with_ai(file, api_key, query):
     text_content = ""
@@ -211,23 +189,28 @@ def parse_datasheet_with_ai(file, api_key, query):
                     for row in table:
                         text_content += "| " + " | ".join([str(cell).replace("\n", " ").strip() if cell else "" for cell in row]) + " |\n"
             text_content += pdf.pages[i].extract_text() + "\n"
-
-    prompt = f"""You are an RF data engineer. Extract: "{query}"
-    RULES: Return ONLY a flat JSON dictionary. Keys MUST follow [Path]_[Parameter]. Convert Watts to dBm (10*log10(W*1000)). Values MUST be floats.
-    Datasheet: {text_content[:35000]}"""
-
+    prompt = f"Extract: {query}. Rules: Flat JSON, Keys [Path]_[Parameter], Watts to dBm, floats only. Datasheet: {text_content[:35000]}"
+    
+    # 🌟 [Fix] 改回您指定的 gemini-2.5-flash 模型
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
     data = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.0}}
     req = urllib.request.Request(url, data=json.dumps(data).encode("utf-8"), headers={"Content-Type": "application/json"})
     
-    with urllib.request.urlopen(req) as response:
-        res_text = json.loads(response.read().decode("utf-8"))["candidates"][0]["content"]["parts"][0]["text"].strip()
-        if res_text.startswith("`"):
-            lines = res_text.split("\n")
-            if len(lines) >= 3: res_text = "\n".join(lines[1:-1]).strip()
-        return json.loads(res_text)
+    try:
+        with urllib.request.urlopen(req) as response:
+            res_text = json.loads(response.read().decode("utf-8"))["candidates"][0]["content"]["parts"][0]["text"].strip()
+            if res_text.startswith("`"):
+                lines = res_text.split("\n")
+                if len(lines) >= 3: res_text = "\n".join(lines[1:-1]).strip()
+            return json.loads(res_text)
+    except urllib.error.HTTPError as e:
+        error_response = e.read().decode('utf-8')
+        st.error(f"API Error ({e.code}): {error_response}")
+        return {}
+    except Exception as e:
+        st.error(f"Network Error: {str(e)}")
+        return {}
 
-# --- Tx CSV IO ---
 def convert_tx_csv():
     calculate_tx_chain() 
     df = pd.DataFrame([{
@@ -241,61 +224,28 @@ def convert_tx_csv():
 def import_tx_csv(uploaded_file):
     try:
         df = pd.read_csv(uploaded_file)
-        if "Band" in df.columns and not df.empty:
-            st.session_state.tx_band = str(df.iloc[0]["Band"])
+        if "Band" in df.columns and not df.empty: st.session_state.tx_band = str(df.iloc[0]["Band"])
         new_nodes = []
         for index, row in df.iterrows():
             node_type = str(row.get("Type", "amp")).lower()
             limit_mode = "input" if node_type in ["filter", "trace"] else "output"
-            new_nodes.append({
-                "id": int(row.get("Stage", index)),
-                "name": str(row.get("Name", f"Node {index}")),
-                "type": node_type,
-                "gain": float(row.get("Gain/Pin(dB/dBm)", 0.0)),
-                "limit": float(row.get("Limit(dBm)", 30.0)),
-                "limit_mode": limit_mode
-            })
+            new_nodes.append({"id": int(row.get("Stage", index)), "name": str(row.get("Name", "Node")), "type": node_type, "gain": float(row.get("Gain/Pin(dB/dBm)", 0.0)), "limit": float(row.get("Limit(dBm)", 30.0)), "limit_mode": limit_mode})
         st.session_state.tx_nodes = new_nodes
         return True
-    except Exception as e:
-        return False
+    except: return False
 
-# --- Rx CSV IO ---
 def convert_rx_csv():
     psd, thermal, final_nf, sens = calculate_rx_chain() 
     export_data = []
-    
     if st.session_state.rx_gps_mode:
-        cn0_130 = -130.0 - psd - final_nf
-        cn0_160 = -160.0 - psd - final_nf
-        sens_val = "N/A"
-        cn0_130_val = round(cn0_130, 2)
-        cn0_160_val = round(cn0_160, 2)
-    else:
-        sens_val = round(sens, 2)
-        cn0_130_val = "N/A"
-        cn0_160_val = "N/A"
-
-    export_data.append({
-        "Band": st.session_state.rx_band, "Stage": "META", "Name": "System Parameters", "Type": "meta",
-        "Gain/Loss(dB)": st.session_state.rx_bw, "NF(dB)": st.session_state.rx_snr, 
-        "Limit(dBm)": "", "Blocker_In(dBm)": st.session_state.rx_blocker_pin,
-        "Cum_Gain(dB)": st.session_state.rx_temp, "Sys_NF(dB)": round(final_nf, 2),
-        "Sensitivity(dBm)": sens_val, 
-        "C/N0_@-130dBm(dB-Hz)": cn0_130_val,
-        "C/N0_@-160dBm(dB-Hz)": cn0_160_val,
-        "GPS_Mode": st.session_state.rx_gps_mode, "Status": ""
-    })
+        cn0_130, cn0_160 = -130.0 - psd - final_nf, -160.0 - psd - final_nf
+        sens_val, cn0_130_val, cn0_160_val = "N/A", round(cn0_130, 2), round(cn0_160, 2)
+    else: 
+        sens_val, cn0_130_val, cn0_160_val = round(sens, 2), "N/A", "N/A"
     
+    export_data.append({"Band": st.session_state.rx_band, "Stage": "META", "Name": "System Parameters", "Type": "meta", "Gain/Loss(dB)": st.session_state.rx_bw, "NF(dB)": st.session_state.rx_snr, "Limit(dBm)": "", "Blocker_In(dBm)": st.session_state.rx_blocker_pin, "Cum_Gain(dB)": st.session_state.rx_temp, "Sys_NF(dB)": round(final_nf, 2), "Sensitivity(dBm)": sens_val, "C/N0_@-130dBm(dB-Hz)": cn0_130_val, "C/N0_@-160dBm(dB-Hz)": cn0_160_val, "GPS_Mode": st.session_state.rx_gps_mode, "Status": ""})
     for n in st.session_state.rx_nodes:
-        export_data.append({
-            "Band": st.session_state.rx_band, "Stage": n['id'], "Name": n['name'], "Type": n['type'].lower(),
-            "Gain/Loss(dB)": n['gain'], "NF(dB)": n['nf'], "Limit(dBm)": n.get('limit', 0.0),
-            "Blocker_In(dBm)": round(n.get('blocker_in', 0), 2),
-            "Cum_Gain(dB)": round(n.get('cum_gain',0),2), "Sys_NF(dB)": round(n.get('sys_nf',0),2),
-            "Sensitivity(dBm)": "", "C/N0_@-130dBm(dB-Hz)": "", "C/N0_@-160dBm(dB-Hz)": "",
-            "GPS_Mode": "", "Status": "BLOCKING" if n.get('is_fail', False) else "PASS"
-        })
+        export_data.append({"Band": st.session_state.rx_band, "Stage": n['id'], "Name": n['name'], "Type": n['type'].lower(), "Gain/Loss(dB)": n['gain'], "NF(dB)": n['nf'], "Limit(dBm)": n.get('limit', 0.0), "Blocker_In(dBm)": round(n.get('blocker_in', 0), 2), "Cum_Gain(dB)": round(n.get('cum_gain',0),2), "Sys_NF(dB)": round(n.get('sys_nf',0),2), "Sensitivity(dBm)": "", "C/N0_@-130dBm(dB-Hz)": "", "C/N0_@-160dBm(dB-Hz)": "", "GPS_Mode": "", "Status": "BLOCKING" if n.get('is_fail', False) else "PASS"})
     return pd.DataFrame(export_data).to_csv(index=False).encode('utf-8-sig')
 
 def import_rx_csv(uploaded_file):
@@ -303,8 +253,7 @@ def import_rx_csv(uploaded_file):
         df = pd.read_csv(uploaded_file)
         new_nodes = []
         for index, row in df.iterrows():
-            stage = str(row.get("Stage", ""))
-            if stage == "META":
+            if str(row.get("Stage", "")) == "META":
                 st.session_state.rx_band = str(row.get("Band", st.session_state.rx_band))
                 st.session_state.rx_bw = float(row.get("Gain/Loss(dB)", 10.0))
                 st.session_state.rx_snr = float(row.get("NF(dB)", -1.0))
@@ -312,20 +261,10 @@ def import_rx_csv(uploaded_file):
                 st.session_state.rx_blocker_pin = float(row.get("Blocker_In(dBm)", -20.0)) 
                 st.session_state.rx_gps_mode = str(row.get("GPS_Mode", "False")).lower() == "true"
                 continue
-            
-            node_type = str(row.get("Type", "amp")).lower()
-            new_nodes.append({
-                "id": int(float(row.get("Stage", index))),
-                "name": str(row.get("Name", f"Node {index}")),
-                "type": node_type,
-                "gain": float(row.get("Gain/Loss(dB)", 0.0)),
-                "nf": float(row.get("NF(dB)", 0.0)),
-                "limit": float(row.get("Limit(dBm)", 10.0)) 
-            })
+            new_nodes.append({"id": int(float(row.get("Stage", index))), "name": str(row.get("Name", "Node")), "type": str(row.get("Type", "amp")).lower(), "gain": float(row.get("Gain/Loss(dB)", 0.0)), "nf": float(row.get("NF(dB)", 0.0)), "limit": float(row.get("Limit(dBm)", 10.0))})
         st.session_state.rx_nodes = new_nodes
         return True
-    except Exception as e:
-        return False
+    except: return False
 
 # ==========================================
 # [6] Sidebar: AI Engine & PLM
@@ -347,14 +286,17 @@ with st.sidebar:
         
     custom_query = st.text_area("Fine-tune Prompt:", value=default_prompt, height=80)
     if st.button("🚀 Start AI Extraction", type="primary", use_container_width=True):
-        if not api_key_input or not uploaded_pdf: st.error("Please ensure both API Key and PDF are provided.")
+        if not api_key_input or not uploaded_pdf: 
+            st.error("Please ensure both API Key and PDF are provided.")
         else:
             with st.spinner("AI is parsing the document..."):
                 try:
                     clean_key = re.sub(r"^api\s*key\s*:?\s*", "", api_key_input, flags=re.IGNORECASE).replace(" ", "").strip()
                     st.session_state.ai_results = parse_datasheet_with_ai(uploaded_pdf, clean_key, custom_query)
-                    st.success("Parsing Complete!")
-                except Exception as e: st.error(f"Parsing Failed: {str(e)}")
+                    if st.session_state.ai_results:
+                        st.success("Parsing Complete!")
+                except Exception as e: 
+                    st.error(f"System Error: {str(e)}")
 
     st.markdown("---")
     st.subheader("📚 PLM Component Library")
@@ -378,7 +320,7 @@ mode = st.radio("🔄 Operation Mode Switch", ["📡 Tx Chain", "🛰️ Rx Chai
 if "Tx" in mode:
     col_band, col_papr = st.columns(2)
     st.session_state.tx_band = col_band.text_input("📡 Tx Band / System Name:", value=st.session_state.tx_band)
-    papr_options = {"CW (0 dB)": 0.0, "DFT-S-OFDM (5.5 dB)": 5.5, "CP-OFDM (8.5 dB)": 8.5, "WiFi 7 MCS13 (9.0 dB)": 9.0}
+    papr_options = {"CW (0 dB)": 0.0, "LTE QPSK (5.5 dB)": 5.5, "CP-OFDM (8.5 dB)": 8.5, "WiFi 7 MCS13 (9.0 dB)": 9.0}
     st.session_state.tx_papr = papr_options[col_papr.selectbox("🌊 Waveform (PAPR):", list(papr_options.keys()), index=2)]
     
     render_tx_topology()
